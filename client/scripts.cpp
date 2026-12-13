@@ -1570,6 +1570,43 @@ int h_player_model_state(lua_State* L) {
     lua_pushinteger(L, g_env.playerModelState ? g_env.playerModelState() : 0);
     return 1;
 }
+// SetPlayerOutfit({item, ...}): each an item hash, a number or "0x..." text; at most 64 (outfit.h's kMax).
+int h_set_player_outfit(lua_State* L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    std::vector<uint32_t> items;
+    const lua_Integer n = static_cast<lua_Integer>(lua_rawlen(L, 1));
+    for (lua_Integer i = 1; i <= n && items.size() < 64; ++i) {
+        lua_rawgeti(L, 1, i);
+        uint32_t h = 0;
+        if (lua_isinteger(L, -1)) h = static_cast<uint32_t>(lua_tointeger(L, -1));
+        else if (lua_type(L, -1) == LUA_TSTRING) h = static_cast<uint32_t>(std::strtoull(lua_tostring(L, -1), nullptr, 0));
+        else if (lua_isnumber(L, -1)) h = static_cast<uint32_t>(static_cast<int64_t>(lua_tonumber(L, -1)));
+        lua_pop(L, 1);
+        if (h) items.push_back(h);
+    }
+    const int r = g_env.setOutfit ? g_env.setOutfit(items) : -1;
+    lua_pushboolean(L, r == 1);
+    if (r == 1) return 1;
+    lua_pushstring(L, r == 0 ? "refused" : "not available");
+    return 2;
+}
+// GetPlayerOutfit(): { { hash = , variant = , category = }, ... }, empty before the first read.
+int h_get_player_outfit(lua_State* L) {
+    lua_newtable(L);
+    if (!g_env.myOutfit) return 1;
+    lua_Integer i = 0;
+    for (const auto& it : g_env.myOutfit()) {
+        lua_createtable(L, 0, 3);
+        lua_pushinteger(L, static_cast<lua_Integer>(it[0]));
+        lua_setfield(L, -2, "hash");
+        lua_pushinteger(L, static_cast<lua_Integer>(it[1]));
+        lua_setfield(L, -2, "variant");
+        lua_pushinteger(L, static_cast<lua_Integer>(it[2]));
+        lua_setfield(L, -2, "category");
+        lua_rawseti(L, -2, ++i);
+    }
+    return 1;
+}
 // DELETE_ENTITY takes the reference by pointer (FiveM's Lua hides that).
 int h_delete_entity(lua_State* L) {
     Entity e = entityOf(luaL_checkinteger(L, 1));
@@ -1694,7 +1731,7 @@ bool startResource(const std::string& name, const std::vector<std::string>& scri
         {"voice", h_voice}, {"voice_ptt", h_voice_ptt}, {"voice_talking", h_voice_talking},
         {"key_mapping", h_key_mapping}, {"raw_keymap", h_raw_keymap}, {"kvp_get", h_kvp_get}, {"kvp_set", h_kvp_set},
         {"nui_message", h_nui_message}, {"nui_focus", h_nui_focus}, {"nui_reply", h_nui_reply},
-        {"nui_has_page", h_nui_has_page}, {"spawn_vehicle", h_spawn_vehicle}, {"give_weapon", h_give_weapon}, {"spawn_result", h_spawn_result},
+        {"nui_has_page", h_nui_has_page}, {"spawn_vehicle", h_spawn_vehicle}, {"give_weapon", h_give_weapon}, {"set_player_outfit", h_set_player_outfit}, {"get_player_outfit", h_get_player_outfit}, {"spawn_result", h_spawn_result},
         {"delete_entity", h_delete_entity}, {"pause_menu", h_pause_menu}, {"ground_z", h_ground_z}, {"entity_model", h_entity_model},
         {"set_player_model", h_set_player_model}, {"player_model_state", h_player_model_state},
     };

@@ -89,6 +89,8 @@ uint32_t g_mineFold = 0, g_sentFold = 0;
 bool g_haveMine = false;
 uint64_t g_lastRead = 0;
 int g_readFails = 0;
+// For GetPlayerOutfit (scripts.h): our clothes as last read.
+const outfit::List& mine() { return g_mine; }
 
 // Each copy: its player's list, and the dressing.
 struct Copy {

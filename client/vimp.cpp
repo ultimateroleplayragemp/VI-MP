@@ -7032,6 +7032,27 @@ void scriptMain() {
             logf("weapon: a resource gave us 0x%08X with %u rounds: %s", item, ammo, ok ? "asked" : inv ? "refused" : "no inventory");
             return ok ? 1 : 0;
         };
+        // SetPlayerOutfit: our own ped, dressed with the function that dresses the copies (outfit_metaped.h). What we
+        // wear after is read within a second and sent to the others (osync::readMine), as any change of clothes.
+        env.setOutfit = [](const std::vector<uint32_t>& items) {
+            Ped me = PLAYER::PLAYER_PED_ID();
+            if (!me.valid() || !ometa::ready()) return -1;
+            outfit::List l;
+            for (uint32_t h : items) {
+                outfit::Item it;
+                it.hash = h;
+                l.push_back(it);
+            }
+            const char* why = "";
+            const bool ok = ometa::dressPed(me, l, &why);
+            logf("outfit: a resource dressed us in %zu items: %s", l.size(), ok ? "asked" : why);
+            return ok ? 1 : 0;
+        };
+        env.myOutfit = []() {
+            std::vector<std::array<uint32_t, 3>> v;
+            for (const outfit::Item& it : osync::mine()) v.push_back({it.hash, it.variant, it.cat});
+            return v;
+        };
         // Resource pages (nui.h): the vimp.exe that started the game says where it is (VIMP_NUI_HOST).
         env.nuiHost = iniString("nui_host", "");
         env.pauseMenu = []() { return pausekeep::menuUp(); };
