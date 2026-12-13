@@ -333,6 +333,16 @@ pub enum ScriptIn {
     Chat { from: u16, name: String, line: String },
     /// Another player entered or left `for_player`'s interest range (FiveM: playerEnteredScope / playerLeftScope).
     PlayerScope { for_player: u16, other: u16, entered: bool },
+    /// The weapon in a player's hand changed (0: nothing), for the scripts' playerWeaponChanged.
+    PlayerWeapon { id: u16, weapon: u64 },
+    /// An entity's model was said or changed (APPEARANCE), for playerModelChanged (a player's own body) and
+    /// entityModelChanged (a vehicle, a shared person). `was`: the model before, 0 the first time.
+    Model { net: u16, owner: u16, kind: u8, model: u64, was: u64 },
+    /// A player claimed an entity (a vehicle, a shared person), for the scripts' entityCreated.
+    EntityCreated { net: u16, owner: u16, kind: u8 },
+    /// A player's HEALTH node said they died (`killer`: who the kill is credited to, if anyone) or that they
+    /// are alive again, for the scripts' playerDied and playerRevived.
+    Life { id: u16, dead: bool, killer: Option<u16> },
 }
 
 /// One file each client gets: (resource, path, bytes). The bytes are shared with the HTTP file index (`FileIndex`).
@@ -1428,8 +1438,18 @@ impl Core {
                 } else {
                     None
                 };
+                let model_change = if node == vimp_proto::NODE_APPEARANCE {
+                    let was = e.nodes.get(&node).and_then(|(_, d)| vimp_proto::read_appearance(d)).map_or(0, |a| a.0);
+                    vimp_proto::read_appearance(&data).map(|a| a.0).filter(|m| *m != was).map(|m| (e.kind, m, was))
+                } else {
+                    None
+                };
                 e.nodes.insert(node, (version, data.clone()));
+                if let Some((kind, model, was)) = model_change {
+                    self.script_in.push(ScriptIn::Model { net, owner: id, kind, model, was });
+                }
                 if let Some(w) = weapon_change {
+                    self.script_in.push(ScriptIn::PlayerWeapon { id, weapon: u64::from(w) });
                     let name = self.players.get(&id).map(|p| p.name.clone()).unwrap_or_default();
                     self.log.push(if w == 0 { format!("weapon: {name} (id {id}) holds nothing") } else { format!("weapon: {name} (id {id}) holds 0x{w:08X}") });
                 }
@@ -1474,6 +1494,7 @@ impl Core {
                 ent.bucket = bucket;
                 self.entities.insert(net, ent);
                 self.players.get_mut(&id).unwrap().tx.push(Item::Entity { net, owner: id, kind, local });
+                self.script_in.push(ScriptIn::EntityCreated { net, owner: id, kind });
             }
             Item::Gone { net } => {
                 if net != id && self.entities.get(&net).is_some_and(|e| e.owner == id) {
@@ -1863,6 +1884,7 @@ impl Core {
         if !dead {
             if was {
                 p.last_hurt = None;  // alive again: an old hit kills no one
+                self.script_in.push(ScriptIn::Life { id, dead: false, killer: None });
             }
             return;
         }
@@ -1871,6 +1893,7 @@ impl Core {
         }
         let victim = p.name.clone();
         let by = p.last_hurt.take().filter(|&(k, at, _)| k != id && now.saturating_sub(at) <= KILL_CREDIT_MS);
+        self.script_in.push(ScriptIn::Life { id, dead: true, killer: by.map(|(k, _, _)| k) });
         let line = match by.and_then(|(k, _, w)| self.players.get(&k).map(|kp| (kp.name.clone(), w))) {
             Some((killer, 0)) => format!("{killer} ran over {victim}"),
             Some((killer, _)) => format!("{killer} killed {victim}"),

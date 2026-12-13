@@ -1131,6 +1131,56 @@ impl Runtime {
         }
     }
 
+    /// playerWeaponChanged: the player, then the weapon in hand as "0x" + 16 hex digits ("0x0000000000000000":
+    /// nothing). `source` is the player. What the player's game says it holds: a server that hands out the
+    /// weapons can tell one it never gave.
+    pub fn player_weapon(&mut self, id: u16, weapon: u64) {
+        let mut args = vec![0x92, 0xcd];
+        args.extend_from_slice(&id.to_be_bytes());
+        push_hex64(&mut args, weapon);
+        Self::dispatch(&self.host, &self.vms, "playerWeaponChanged", &args, Some(id), false, None);
+    }
+
+    /// A model said or changed. A player's own body: playerModelChanged (player, model, model before), `source`
+    /// the player. Anything else it owns: entityModelChanged (entity, owner, kind, model, model before). Models
+    /// are "0x" + 16 hex digits; the model before is all zeros the first time.
+    pub fn entity_model(&mut self, net: u16, owner: u16, kind: u8, model: u64, was: u64) {
+        if kind == vimp_proto::ENTITY_PLAYER {
+            let mut args = vec![0x93, 0xcd];
+            args.extend_from_slice(&owner.to_be_bytes());
+            push_hex64(&mut args, model);
+            push_hex64(&mut args, was);
+            Self::dispatch(&self.host, &self.vms, "playerModelChanged", &args, Some(owner), false, None);
+        } else {
+            let mut args = vec![0x95, 0xcd];
+            args.extend_from_slice(&net.to_be_bytes());
+            args.push(0xcd);
+            args.extend_from_slice(&owner.to_be_bytes());
+            args.push(kind & 0x7f);
+            push_hex64(&mut args, model);
+            push_hex64(&mut args, was);
+            Self::dispatch(&self.host, &self.vms, "entityModelChanged", &args, Some(owner), false, None);
+        }
+    }
+
+    /// playerDied (the player, then the player the kill is credited to, or 0) and playerRevived (the player), as
+    /// the player's game says it. `source` is the player.
+    pub fn player_life(&mut self, id: u16, dead: bool, killer: Option<u16>) {
+        let args = if dead { luaval_two_u16(id, killer.unwrap_or(0)) } else { let mut a = vec![0x91, 0xcd]; a.extend_from_slice(&id.to_be_bytes()); a };
+        Self::dispatch(&self.host, &self.vms, if dead { "playerDied" } else { "playerRevived" }, &args, Some(id), false, None);
+    }
+
+    /// FiveM: entityCreated (the entity). Then who claimed it and its kind (2: a vehicle, 3: a person), which
+    /// FiveM's does not give. `source` is the owner.
+    pub fn entity_created(&mut self, net: u16, owner: u16, kind: u8) {
+        let mut args = vec![0x93, 0xcd];
+        args.extend_from_slice(&net.to_be_bytes());
+        args.push(0xcd);
+        args.extend_from_slice(&owner.to_be_bytes());
+        args.push(kind & 0x7f);
+        Self::dispatch(&self.host, &self.vms, "entityCreated", &args, Some(owner), false, None);
+    }
+
     pub fn sync_entities(&mut self, rows: Vec<EntityView>) {
         self.host.lock().unwrap().entities.replace(rows);
     }
@@ -1278,6 +1328,12 @@ fn chat_message_args(from: u16, name: &str, line: &str) -> Vec<u8> {
     text(name, &mut v);
     text(line, &mut v);
     v
+}
+
+/// msgpack: a 64-bit key as the string "0x" + 16 hex digits (a Lua number would lose its upper bits on a client).
+fn push_hex64(v: &mut Vec<u8>, n: u64) {
+    v.push(0xa0 | 18);
+    v.extend_from_slice(format!("0x{n:016X}").as_bytes());
 }
 
 fn luaval_two_u16(a: u16, b: u16) -> Vec<u8> {

@@ -533,6 +533,10 @@ fn handle_in(scripts: Option<&mut Scripts>, core: &mut Core) {
             ScriptIn::PlayerScope { for_player, other, entered } => rt.player_scope(for_player, other, entered),
             ScriptIn::WeaponDropped { drop, by, weapon, ammo, pos } => rt.weapon_dropped(drop, by, weapon, ammo, pos),
             ScriptIn::WeaponDropGone { drop, by } => rt.weapon_drop_gone(drop, by),
+            ScriptIn::PlayerWeapon { id, weapon } => rt.player_weapon(id, weapon),
+            ScriptIn::Model { net, owner, kind, model, was } => rt.entity_model(net, owner, kind, model, was),
+            ScriptIn::EntityCreated { net, owner, kind } => rt.entity_created(net, owner, kind),
+            ScriptIn::Life { id, dead, killer } => rt.player_life(id, dead, killer),
         }
         handle_out(s, core);
     }
