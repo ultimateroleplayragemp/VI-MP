@@ -156,6 +156,10 @@
     drawList();
   };
 
+  // Servers the list keeps on top by default, right after the official ones, when they are online: by address.
+  const PINNED = ['57.129.122.212:30140']; // UL-RP.COM | Ultimate Roleplay
+  const pinned = (s) => (PINNED.includes(String(s.addr || '').toLowerCase()) ? 1 : 0);
+
   function visible() {
     const f = FILTERS.find((x) => x[0] === st.filter)[1];
     const q = st.q.trim().toLowerCase();
@@ -163,7 +167,7 @@
       .filter(inView)
       .filter(f)
       .filter((s) => !q || [s.name, s.sub, s.addr, ...(s.resources || [])].join(' ').toLowerCase().includes(q))
-      .sort((a, b) => alive(b) - alive(a) || !!b.official - !!a.official || !!b.fav - !!a.fav || b.players - a.players);
+      .sort((a, b) => alive(b) - alive(a) || !!b.official - !!a.official || pinned(b) - pinned(a) || !!b.fav - !!a.fav || b.players - a.players);
   }
 
   function drawList() {
